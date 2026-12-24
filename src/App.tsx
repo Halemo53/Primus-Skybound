@@ -15,16 +15,20 @@ import { RAW_LEVELS } from './game/levels';
 import { primusService } from './services/primusService';
 import type {
   GameScreen,
+  GrandMasterReceipt,
   HudSnapshot,
   LeaderboardEntry,
   PrimusMode,
   PrimusRunReceipt,
   StageProgress,
+  WorldCrest,
 } from './game/types';
 
 const INITIAL_HUD: HudSnapshot = {
   screen: 'TITLE',
   levelId: 1,
+  worldId: 1,
+  worldName: 'Emerald Sky-Islands',
   levelName: 'Emerald Ruins',
   hp: 5,
   maxHp: 5,
@@ -61,6 +65,13 @@ export default function App() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     primusService.loadLeaderboard()
   );
+  const [worldCrests, setWorldCrests] = useState<WorldCrest[]>(() => primusService.loadWorldCrests());
+  const [grandMasterReceipt, setGrandMasterReceipt] = useState<GrandMasterReceipt | null>(() =>
+    primusService.getGrandMasterReceipt()
+  );
+  const [unlockAllPreview, setUnlockAllPreview] = useState<boolean>(() =>
+    primusService.isUnlockAllPreview()
+  );
   const [playerName, setPlayerName] = useState<string>(() => primusService.getPlayerName());
   const [lastReceipt, setLastReceipt] = useState<PrimusRunReceipt | null>(null);
 
@@ -77,6 +88,8 @@ export default function App() {
         setLastReceipt(receipt);
         setProgress(primusService.loadProgress());
         setLeaderboard(primusService.loadLeaderboard());
+        setWorldCrests(primusService.loadWorldCrests());
+        setGrandMasterReceipt(primusService.getGrandMasterReceipt());
         setScreen('VICTORY');
       },
       onGameOver: () => {
@@ -95,6 +108,8 @@ export default function App() {
   const refreshMeta = () => {
     setProgress(primusService.loadProgress());
     setLeaderboard(primusService.loadLeaderboard());
+    setWorldCrests(primusService.loadWorldCrests());
+    setGrandMasterReceipt(primusService.getGrandMasterReceipt());
   };
 
   const handleToggleMute = () => {
@@ -106,6 +121,12 @@ export default function App() {
     const next: PrimusMode = primusMode === 'SANDBOX' ? 'LIVE_ZKTLS' : 'SANDBOX';
     primusService.setMode(next);
     setPrimusMode(next);
+  };
+
+  const handleToggleUnlockAll = () => {
+    const next = !unlockAllPreview;
+    primusService.setUnlockAllPreview(next);
+    setUnlockAllPreview(next);
   };
 
   const handleStartAdventure = () => {
@@ -179,10 +200,14 @@ export default function App() {
         />
       )}
 
-      {/* Stage Select / Sky Islands Map */}
+      {/* 4-World Interactive Sky Map (20 Stages) */}
       {screen === 'STAGE_SELECT' && (
         <StageSelectModal
           progress={progress}
+          worldCrests={worldCrests}
+          grandMasterReceipt={grandMasterReceipt}
+          unlockAllPreview={unlockAllPreview}
+          onToggleUnlockAll={handleToggleUnlockAll}
           onSelectStage={handleSelectStage}
           onClose={() => engineRef.current?.setScreen('TITLE')}
         />
@@ -204,7 +229,7 @@ export default function App() {
       {/* Pause Menu */}
       {screen === 'PAUSED' && (
         <PauseModal
-          stageName={hud.levelName}
+          stageName={`World ${hud.worldId} · ${hud.levelName}`}
           onResume={() => engineRef.current?.setScreen('PLAYING')}
           onRestart={() => engineRef.current?.restartLevel()}
           onStages={handleOpenStages}

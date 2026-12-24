@@ -8,16 +8,23 @@ export type GameScreen =
 
 export type PrimusMode = 'SANDBOX' | 'LIVE_ZKTLS';
 
+export type WorldId = 1 | 2 | 3 | 4;
+
+export type BossType = 'colossus' | 'wyvern' | 'warden' | 'overlord';
+
 export interface Platform {
   id: string;
   x: number;
   y: number;
   w: number;
   h: number;
-  kind: 'island' | 'bridge' | 'pillar' | 'crumble' | 'moving' | 'citadel';
+  kind: 'island' | 'bridge' | 'pillar' | 'crumble' | 'moving' | 'citadel' | 'phase' | 'temple';
+  biome?: WorldId;
   hasRuin?: boolean;
   hasArch?: boolean;
   hasWaterfall?: boolean;
+  hasWindmill?: boolean;
+  hasCrystals?: boolean;
   waterfallOffset?: number;
   decorSeed?: number;
   // Moving platform config
@@ -27,12 +34,18 @@ export interface Platform {
   moveBy?: number;
   moveSpeed?: number;
   movePhase?: number;
-  // Runtime state for crumble / moving
+  // Timed phase platform config (World 3 & 4)
+  phasePeriod?: number;
+  phaseOffset?: number;
+  phaseDuty?: number;
+  // Runtime state for crumble / moving / phase
   vx?: number;
   vy?: number;
   crumbleState?: 'idle' | 'shaking' | 'falling' | 'respawning';
   crumbleTimer?: number;
   originY?: number;
+  phaseSolid?: boolean;
+  phaseWarn?: number;
 }
 
 export interface Updraft {
@@ -42,6 +55,8 @@ export interface Updraft {
   w: number;
   h: number;
   strength: number;
+  kind?: 'vertical' | 'wind_h' | 'wind_v';
+  dirX?: 1 | -1;
 }
 
 export interface Barrier {
@@ -50,7 +65,7 @@ export interface Barrier {
   y: number;
   w: number;
   h: number;
-  kind: 'dash' | 'gate';
+  kind: 'dash' | 'gate' | 'prism';
   cyclePeriod?: number; // seconds, 0/undefined means always on until gate opens
   activeOffset?: number;
   openBySwitches?: boolean;
@@ -63,6 +78,7 @@ export interface Mushroom {
   y: number;
   w: number;
   bouncePower: number;
+  kind?: 'mushroom' | 'cloud_pad';
   squash?: number;
 }
 
@@ -73,6 +89,7 @@ export interface BreakableBlock {
   w: number;
   h: number;
   hp: number;
+  kind?: 'stone' | 'crystal';
   broken?: boolean;
   hitFlash?: number;
 }
@@ -133,15 +150,30 @@ export interface Enemy {
 export interface BossState {
   active: boolean;
   defeated: boolean;
+  bossType: BossType;
+  bossName: string;
   x: number;
   y: number;
   w: number;
   h: number;
+  baseY: number;
   hp: number;
   maxHp: number;
   phase: 1 | 2 | 3;
   facing: 1 | -1;
-  state: 'idle' | 'telegraph_slam' | 'slam' | 'telegraph_boulders' | 'boulders' | 'telegraph_orbs' | 'orbs' | 'stunned';
+  state:
+    | 'idle'
+    | 'telegraph_slam'
+    | 'slam'
+    | 'telegraph_boulders'
+    | 'boulders'
+    | 'telegraph_orbs'
+    | 'orbs'
+    | 'telegraph_dive'
+    | 'dive'
+    | 'telegraph_beam'
+    | 'beam'
+    | 'stunned';
   stateTimer: number;
   attackCount: number;
   hitFlash: number;
@@ -150,6 +182,9 @@ export interface BossState {
   shakeOffset: number;
   slamTargetX?: number;
   shockwaveAge?: number;
+  diveDir?: 1 | -1;
+  beamAngle?: number;
+  shieldHp?: number;
 }
 
 export interface Projectile {
@@ -161,7 +196,7 @@ export interface Projectile {
   w: number;
   h: number;
   from: 'player' | 'enemy' | 'boss';
-  kind: 'slash' | 'orb' | 'boulder' | 'shockwave';
+  kind: 'slash' | 'orb' | 'boulder' | 'shockwave' | 'tornado' | 'prism_beam' | 'gust';
   life: number;
   maxLife: number;
   damage: number;
@@ -253,10 +288,17 @@ export interface LevelSkyTheme {
   sunY: number;
   sunColor: string;
   mistColor: string;
+  sunLightColor?: string;
+  hemiSkyColor?: string;
+  hemiGroundColor?: string;
+  showStars?: boolean;
+  moteColor?: string;
 }
 
 export interface LevelDefinition {
   id: number;
+  world: WorldId;
+  worldName: string;
   slug: string;
   name: string;
   subtitle: string;
@@ -265,6 +307,8 @@ export interface LevelDefinition {
   spawn: { x: number; y: number };
   coinTarget: number;
   isBossStage?: boolean;
+  bossType?: BossType;
+  bossName?: string;
   requiredSwitches?: number;
   sky: LevelSkyTheme;
   platforms: Platform[];
@@ -282,6 +326,8 @@ export interface LevelDefinition {
 export interface HudSnapshot {
   screen: GameScreen;
   levelId: number;
+  worldId: WorldId;
+  worldName: string;
   levelName: string;
   hp: number;
   maxHp: number;
@@ -301,6 +347,7 @@ export interface HudSnapshot {
   gliding: boolean;
   boss: {
     name: string;
+    bossType: BossType;
     hp: number;
     maxHp: number;
     phase: number;
@@ -318,6 +365,32 @@ export interface PrimusVerificationChecks {
   stateTamperDetected: boolean;
 }
 
+export interface WorldCrest {
+  worldId: WorldId;
+  worldName: string;
+  bossName: string;
+  stageId: number;
+  score: number;
+  verified: boolean;
+  clearedAt: string;
+}
+
+export interface GrandMasterReceipt {
+  receiptId: string;
+  title: string;
+  playerName: string;
+  stagesCleared: number;
+  totalStages: number;
+  totalScore: number;
+  totalCoins: number;
+  totalStars: number;
+  worldCrests: WorldCrest[];
+  masterAttestationHash: string;
+  mode: PrimusMode;
+  verified: boolean;
+  issuedAt: string;
+}
+
 export interface PrimusRunReceipt {
   receiptId: string;
   attestationHash: string;
@@ -327,6 +400,7 @@ export interface PrimusRunReceipt {
   timestamp: string;
   mode: PrimusMode;
   stageId: number;
+  worldId: WorldId;
   stageName: string;
   score: number;
   coins: number;
@@ -342,6 +416,8 @@ export interface PrimusRunReceipt {
   verified: boolean;
   statusNote: string;
   checks: PrimusVerificationChecks;
+  worldCrestAwarded?: WorldCrest;
+  grandMasterReceipt?: GrandMasterReceipt;
   extensionAvailable?: boolean;
 }
 

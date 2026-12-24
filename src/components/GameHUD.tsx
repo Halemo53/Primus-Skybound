@@ -80,8 +80,8 @@ export function GameHUD({
               />
             </div>
 
-            {/* Shiny Golden Coin Counter */}
-            <div className="flex items-center gap-2 pt-0.5">
+            {/* Shiny Golden Coin Counter & World Indicator */}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <svg viewBox="0 0 28 28" className="h-5 w-5 drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] sm:h-6 sm:w-6">
                 <circle cx="14" cy="14" r="11.5" fill="#ffd23d" stroke="#6b3e09" strokeWidth="2.4" />
                 <polygon points="14,7 20,10.5 20,17.5 14,21 8,17.5 8,10.5" fill="none" stroke="#b36d0a" strokeWidth="1.9" />
@@ -89,8 +89,11 @@ export function GameHUD({
               <span className="hud-text-shadow text-base font-extrabold tracking-wide text-[#fff7db] tabular-nums sm:text-lg">
                 {paddedCoins} <span className="text-[#f5d88e]/90">/ {hud.coinTarget}</span>
               </span>
+              <span className="hud-text-shadow text-xs font-bold text-[#ffe6a3] tabular-nums">
+                · W{hud.worldId}-{hud.levelId}
+              </span>
               {hud.switchesRequired > 0 && (
-                <span className="hud-text-shadow ml-1 text-xs font-bold text-[#9cf0ff] tabular-nums">
+                <span className="hud-text-shadow text-xs font-bold text-[#9cf0ff] tabular-nums">
                   · Obelisks {hud.switchesActivated}/{hud.switchesRequired}
                 </span>
               )}
@@ -119,8 +122,10 @@ export function GameHUD({
               >
                 {hud.boss.stunned
                   ? 'Core Exposed!'
-                  : hud.boss.phase >= 2
-                  ? 'Phase 2 Fury'
+                  : hud.boss.phase >= 3
+                  ? 'Phase 3 Fury'
+                  : hud.boss.phase === 2
+                  ? 'Phase 2'
                   : 'Phase 1'}
               </span>
             </div>
@@ -189,7 +194,13 @@ export function GameHUD({
               {hud.boss.name}
             </span>
             <span className="hud-text-shadow text-[10px] font-bold text-[#ffe46b]">
-              {hud.boss.stunned ? 'Core Exposed!' : hud.boss.phase >= 2 ? 'Phase 2 Fury' : 'Phase 1'}
+              {hud.boss.stunned
+                ? 'Core Exposed!'
+                : hud.boss.phase >= 3
+                ? 'Phase 3 Fury'
+                : hud.boss.phase === 2
+                ? 'Phase 2'
+                : 'Phase 1'}
             </span>
           </div>
           <div className="h-3.5 w-full overflow-hidden rounded-full border-2 border-[#f2c15a] bg-[#1b1126]/95 p-0.5 shadow-lg ring-1 ring-[#4f260c]">

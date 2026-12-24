@@ -269,26 +269,33 @@ export class PrimusGameEngine {
       chargeRatio: 0,
     }));
 
+    const bossType = this.level.bossType || 'colossus';
+    const bossMaxHp =
+      bossType === 'overlord' ? 30 : bossType === 'warden' ? 24 : bossType === 'wyvern' ? 22 : 18;
     this.boss =
       this.level.isBossStage && this.level.bossSpawn
         ? {
             active: true,
             defeated: false,
+            bossType,
+            bossName: this.level.bossName || 'Corrupted Stone Colossus',
             x: this.level.bossSpawn.x,
             y: this.level.bossSpawn.y,
             w: 120,
             h: 155,
-            hp: 18,
-            maxHp: 18,
+            baseY: this.level.bossSpawn.y,
+            hp: bossMaxHp,
+            maxHp: bossMaxHp,
             phase: 1,
             facing: -1,
             state: 'idle',
-            stateTimer: 1.8,
+            stateTimer: 1.7,
             attackCount: 0,
             hitFlash: 0,
             coreExposed: false,
             armLift: 0,
             shakeOffset: 0,
+            shieldHp: bossType === 'warden' ? 3 : 0,
           }
         : null;
 
@@ -299,12 +306,18 @@ export class PrimusGameEngine {
     if (targetScreen === 'PLAYING') {
       this.renderer.syncLevel(this.level);
       primusService.beginRun(this.level.id, this.level.coinTarget);
-      if (this.level.id === 4) {
-        this.showToast('Awaken both Runic Obelisks to unlock the Citadel Gate');
-      } else if (this.level.id === 5) {
-        this.showToast('Corrupted Stone Colossus — Strike with Sunburst Wing Slash!');
+      if (this.level.isBossStage) {
+        this.showToast(`${this.level.bossName || 'Guardian'} — Strike with Sunburst Wing Slash!`);
+      } else if ((this.level.requiredSwitches || 0) > 0) {
+        this.showToast(`Awaken ${this.level.requiredSwitches} Runic Obelisks to unlock the Gate`);
       } else if (this.level.id === 2) {
         this.showToast('Hold Jump in waterfalls to soar — Dash through cyan barriers!');
+      } else if (this.level.id === 6) {
+        this.showToast('Golden Wind Spires — Ride wind streams & bounce on Cloud Pads!');
+      } else if (this.level.id === 11) {
+        this.showToast('Twilight Crystal Isles — Time jumps across pulsing Phase Platforms!');
+      } else if (this.level.id === 16) {
+        this.showToast('Sacred Tree Citadel — Master winds, phase spans & prism gates!');
       }
     }
   }
@@ -480,6 +493,14 @@ export class PrimusGameEngine {
             p.crumbleTimer = 0;
           }
         }
+      } else if (p.kind === 'phase') {
+        const period = p.phasePeriod || 3.6;
+        const duty = p.phaseDuty || 0.65;
+        const offset = p.phaseOffset || 0;
+        const cycle = ((this.time + offset) % period) / period;
+        p.phaseSolid = cycle < duty;
+        const timeLeft = (duty - cycle) * period;
+        p.phaseWarn = p.phaseSolid && timeLeft < 0.6 ? Math.min(1, 1 - timeLeft / 0.6) : 0;
       }
     });
 
@@ -636,17 +657,29 @@ export class PrimusGameEngine {
         p.vy *= 0.91;
       }
 
-      const inUpdraft = this.level.updrafts.some((u) =>
+      const overlappingStreams = this.level.updrafts.filter((u) =>
         aabb(p.x, p.y, p.w, p.h, u.x, u.y, u.w, u.h)
       );
-      if (!p.grounded && this.input.jumpHeld && (p.vy > 0 || inUpdraft) && p.stamina > 1) {
+      const horizStream = overlappingStreams.find((u) => u.kind === 'wind_h');
+      const vertStream = overlappingStreams.find((u) => u.kind !== 'wind_h');
+      const inUpdraft = Boolean(vertStream);
+
+      if (horizStream) {
+        const windDir = horizStream.dirX ?? 1;
+        const boost = (horizStream.strength || 1.15) * 1050;
+        p.vx += windDir * boost * dt;
+        const maxWindSpeed = RUN_SPEED * 1.48;
+        if (Math.abs(p.vx) > maxWindSpeed) p.vx = Math.sign(p.vx) * maxWindSpeed;
+      }
+
+      if (!p.grounded && this.input.jumpHeld && (p.vy > 0 || inUpdraft || Boolean(horizStream)) && p.stamina > 1) {
         p.gliding = true;
-        if (!inUpdraft) p.stamina = Math.max(0, p.stamina - 16 * dt);
+        if (!inUpdraft && !horizStream) p.stamina = Math.max(0, p.stamina - 16 * dt);
         if (Math.random() < 0.25) {
           this.particles.push({
             x: p.x + p.w / 2 + (Math.random() - 0.5) * 32,
             y: p.y + p.h * 0.55,
-            vx: (Math.random() - 0.5) * 30,
+            vx: horizStream ? (horizStream.dirX ?? 1) * 90 : (Math.random() - 0.5) * 30,
             vy: 25,
             size: 5,
             color: '#ffe382',
@@ -661,10 +694,14 @@ export class PrimusGameEngine {
         p.gliding = false;
       }
 
-      if (inUpdraft) {
-        const lift = p.gliding ? -2350 : -1580;
+      if (vertStream) {
+        const mult = vertStream.strength || 1;
+        const lift = (p.gliding ? -2350 : -1580) * mult;
         p.vy += (GRAVITY + lift) * dt;
-        p.vy = Math.max(p.vy, -460);
+        p.vy = Math.max(p.vy, -480);
+      } else if (horizStream && p.gliding) {
+        p.vy += GRAVITY * 0.35 * dt;
+        if (p.vy > 36) p.vy = 36;
       } else {
         p.vy += GRAVITY * dt;
         if (p.gliding && p.vy > GLIDE_MAX_FALL) p.vy = GLIDE_MAX_FALL;
@@ -722,12 +759,13 @@ export class PrimusGameEngine {
     const p = this.player;
     for (const b of this.level.barriers) {
       if (b.isOpen || !this.isBarrierActive(b)) continue;
-      if (b.kind === 'dash' && p.dashing) continue;
+      const isDashPassable = b.kind === 'dash' || b.kind === 'prism';
+      if (isDashPassable && p.dashing) continue;
       if (aabb(p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h)) {
         if (p.vx > 0) p.x = b.x - p.w;
         else if (p.vx < 0) p.x = b.x + b.w;
         p.vx = 0;
-        if (b.kind === 'dash' && !p.dashing) {
+        if (isDashPassable && !p.dashing) {
           this.damagePlayer(1, p.x < b.x ? -1 : 1);
         }
       }
@@ -747,6 +785,7 @@ export class PrimusGameEngine {
     const p = this.player;
     for (const pl of this.level.platforms) {
       if (pl.kind === 'crumble' && (pl.crumbleState === 'falling' || pl.crumbleState === 'respawning')) continue;
+      if (pl.kind === 'phase' && pl.phaseSolid === false) continue;
       const overlapX = p.x + p.w - 6 > pl.x && p.x + 6 < pl.x + pl.w;
       if (overlapX && p.vy >= 0 && prevBottom <= pl.y + 18 && p.y + p.h >= pl.y) {
         p.y = pl.y - p.h;
@@ -1042,32 +1081,83 @@ export class PrimusGameEngine {
       if (b.shockwaveAge > 0.85) b.shockwaveAge = undefined;
     }
 
-    if (b.hp <= b.maxHp * 0.5) b.phase = 2;
-    if (b.hp <= 5) b.phase = 3;
+    if (b.hp <= b.maxHp * 0.6) b.phase = 2;
+    if (b.hp <= Math.ceil(b.maxHp * 0.28)) b.phase = 3;
 
     b.stateTimer -= dt;
     b.facing = this.player.x < b.x + b.w / 2 ? -1 : 1;
+
+    const minArenaX = 280;
+    const maxArenaX = Math.max(1140, this.level.width - 420);
 
     if (b.state === 'idle') {
       b.coreExposed = false;
       b.slamTargetX = undefined;
       b.armLift = Math.max(0, b.armLift - dt * 3);
-      b.x += Math.sin(this.time * (b.phase >= 2 ? 1.05 : 0.75)) * (b.phase >= 2 ? 64 : 48) * dt;
-      b.x = Math.max(360, Math.min(1140, b.x));
+
+      // Horizontal & vertical hovering patrol tailored to boss archetype
+      const speed = b.bossType === 'wyvern' ? 120 + b.phase * 25 : 48 + b.phase * 14;
+      b.x += Math.sin(this.time * (b.phase >= 2 ? 1.15 : 0.82)) * speed * dt;
+      b.x = Math.max(minArenaX, Math.min(maxArenaX, b.x));
+
+      if (b.bossType === 'wyvern' || b.bossType === 'warden') {
+        b.y = b.baseY + Math.sin(this.time * 2.2) * 42;
+      }
 
       if (b.stateTimer <= 0) {
         b.attackCount++;
         const roll = b.attackCount % 3;
-        if (roll === 1) {
-          b.state = 'telegraph_slam';
-          b.stateTimer = b.phase >= 2 ? 0.72 : 0.88;
-          b.slamTargetX = b.x + b.w / 2;
-        } else if (roll === 2) {
-          b.state = 'telegraph_orbs';
-          b.stateTimer = b.phase >= 2 ? 0.58 : 0.72;
+        if (b.bossType === 'wyvern') {
+          if (roll === 1) {
+            b.state = 'telegraph_dive';
+            b.stateTimer = 0.72;
+            b.slamTargetX = this.player.x + this.player.w / 2;
+            b.diveDir = b.facing;
+            soundEngine.playWindGust();
+          } else if (roll === 2) {
+            b.state = 'telegraph_orbs';
+            b.stateTimer = 0.56;
+          } else {
+            b.state = 'telegraph_boulders';
+            b.stateTimer = 0.65;
+          }
+        } else if (b.bossType === 'warden') {
+          if (roll === 1) {
+            b.state = 'telegraph_beam';
+            b.stateTimer = 0.76;
+            b.beamAngle = -0.35;
+            soundEngine.playPrismBeam();
+          } else {
+            b.state = 'telegraph_orbs';
+            b.stateTimer = 0.55;
+          }
+        } else if (b.bossType === 'overlord') {
+          if (roll === 1) {
+            b.state = 'telegraph_slam';
+            b.stateTimer = 0.72;
+            b.slamTargetX = b.x + b.w / 2;
+          } else if (roll === 2) {
+            b.state = 'telegraph_beam';
+            b.stateTimer = 0.68;
+            b.beamAngle = -0.3;
+            soundEngine.playPrismBeam();
+          } else {
+            b.state = 'telegraph_boulders';
+            b.stateTimer = 0.64;
+          }
         } else {
-          b.state = 'telegraph_boulders';
-          b.stateTimer = b.phase >= 2 ? 0.62 : 0.76;
+          // Stone Colossus
+          if (roll === 1) {
+            b.state = 'telegraph_slam';
+            b.stateTimer = b.phase >= 2 ? 0.72 : 0.88;
+            b.slamTargetX = b.x + b.w / 2;
+          } else if (roll === 2) {
+            b.state = 'telegraph_orbs';
+            b.stateTimer = b.phase >= 2 ? 0.58 : 0.72;
+          } else {
+            b.state = 'telegraph_boulders';
+            b.stateTimer = b.phase >= 2 ? 0.62 : 0.76;
+          }
         }
       }
     } else if (b.state === 'telegraph_slam') {
@@ -1106,6 +1196,78 @@ export class PrimusGameEngine {
         b.stateTimer = 2.4;
         this.showToast('Core exposed — strike with Sunburst Wing Slash!', 2.2);
       }
+    } else if (b.state === 'telegraph_dive') {
+      b.y += (240 - b.y) * Math.min(1, dt * 4);
+      if (b.stateTimer <= 0) {
+        b.state = 'dive';
+        b.stateTimer = 0.85;
+        soundEngine.playWindGust();
+      }
+    } else if (b.state === 'dive') {
+      const dir = b.diveDir ?? b.facing;
+      b.x += dir * (360 + b.phase * 45) * dt;
+      b.x = Math.max(220, Math.min(maxArenaX + 120, b.x));
+      b.y += (455 - b.y) * Math.min(1, dt * 5.2);
+      if (b.stateTimer <= 0) {
+        b.shockwaveAge = 0.01;
+        this.shakeMag = 11;
+        [-1, 1].forEach((td) => {
+          this.projectiles.push({
+            id: `tor_${this.time}_${td}`,
+            x: b.x + b.w / 2 + td * 44,
+            y: 556,
+            vx: td * (250 + b.phase * 38),
+            vy: 0,
+            w: 40,
+            h: 54,
+            from: 'boss',
+            kind: 'tornado',
+            life: 0,
+            maxLife: 2.4,
+            damage: 1,
+          });
+        });
+        b.state = 'stunned';
+        b.slamTargetX = undefined;
+        b.coreExposed = true;
+        b.stateTimer = 2.45;
+        this.showToast('Wyvern perched! Strike while its crest is exposed!', 2.1);
+      }
+    } else if (b.state === 'telegraph_beam') {
+      b.beamAngle = -0.35;
+      if (b.stateTimer <= 0) {
+        b.state = 'beam';
+        b.stateTimer = 1.45;
+        soundEngine.playPrismBeam();
+      }
+    } else if (b.state === 'beam') {
+      const sweep = (1 - Math.max(0, b.stateTimer / 1.45)) * 0.7 - 0.35;
+      b.beamAngle = sweep;
+      // Periodically emit fast prism bolts along the beam sweep
+      if (Math.floor(b.stateTimer * 8) !== Math.floor((b.stateTimer + dt) * 8)) {
+        [-0.38 + sweep, 0.38 + sweep].forEach((ang, idx) => {
+          this.projectiles.push({
+            id: `pbm_${this.time}_${idx}`,
+            x: b.x + b.w / 2 - 12,
+            y: b.y + 68,
+            vx: Math.sin(ang) * 320,
+            vy: Math.cos(ang) * 320,
+            w: 24,
+            h: 24,
+            from: 'boss',
+            kind: 'prism_beam',
+            life: 0,
+            maxLife: 2.1,
+            damage: 1,
+          });
+        });
+      }
+      if (b.stateTimer <= 0) {
+        b.state = 'stunned';
+        b.coreExposed = true;
+        b.stateTimer = 2.35;
+        this.showToast('Prism Core exposed — strike now!', 2.0);
+      }
     } else if (b.state === 'telegraph_orbs') {
       b.armLift = 0.5 + Math.sin(this.time * 18) * 0.15;
       if (b.stateTimer <= 0) {
@@ -1129,18 +1291,20 @@ export class PrimusGameEngine {
             w: 24,
             h: 24,
             from: 'boss',
-            kind: 'orb',
+            kind: b.bossType === 'wyvern' ? 'gust' : 'orb',
             life: 0,
             maxLife: 3.2,
             damage: 1,
+            color: b.bossType === 'overlord' ? '#ff5992' : '#d166ff',
           });
         }
-        soundEngine.playHit(false);
+        if (b.bossType === 'wyvern') soundEngine.playWindGust();
+        else soundEngine.playHit(false);
       }
     } else if (b.state === 'orbs') {
       if (b.stateTimer <= 0) {
         b.state = 'idle';
-        b.stateTimer = Math.max(0.8, 1.45 - b.phase * 0.22);
+        b.stateTimer = Math.max(0.75, 1.4 - b.phase * 0.22);
       }
     } else if (b.state === 'telegraph_boulders') {
       b.armLift = 0.9;
@@ -1151,7 +1315,7 @@ export class PrimusGameEngine {
         this.shakeMag = 8;
         const drops = 3 + b.phase;
         for (let i = 0; i < drops; i++) {
-          const bx = 240 + (i / Math.max(1, drops - 1)) * 1120 + (Math.random() - 0.5) * 90;
+          const bx = 240 + (i / Math.max(1, drops - 1)) * 1140 + (Math.random() - 0.5) * 90;
           this.projectiles.push({
             id: `bld_${this.time}_${i}`,
             x: bx,
@@ -1173,7 +1337,7 @@ export class PrimusGameEngine {
         b.state = 'stunned';
         b.coreExposed = true;
         b.stateTimer = 2.6;
-        this.showToast('The Colossus is staggered — attack now!', 2.2);
+        this.showToast(`${b.bossName} staggered — attack now!`, 2.2);
       }
     } else if (b.state === 'stunned') {
       b.armLift = 0;
@@ -1181,7 +1345,11 @@ export class PrimusGameEngine {
       if (b.stateTimer <= 0) {
         b.coreExposed = false;
         b.state = 'idle';
-        b.stateTimer = Math.max(0.75, 1.35 - b.phase * 0.2);
+        b.y = b.baseY;
+        b.stateTimer = Math.max(0.7, 1.3 - b.phase * 0.2);
+        if (b.bossType === 'warden') {
+          b.shieldHp = b.phase >= 2 ? 3 : 2;
+        }
       }
     }
 
@@ -1205,6 +1373,31 @@ export class PrimusGameEngine {
   private damageBoss(dmg: number): void {
     const b = this.boss;
     if (!b || b.defeated) return;
+
+    if (b.bossType === 'warden' && (b.shieldHp ?? 0) > 0 && !b.coreExposed) {
+      b.shieldHp = Math.max(0, (b.shieldHp ?? 1) - 1);
+      b.hitFlash = 0.16;
+      soundEngine.playHit(b.shieldHp === 0);
+      this.shakeMag = Math.max(this.shakeMag, 5);
+      this.floatingTexts.push({
+        x: b.x + b.w / 2,
+        y: b.y + 18,
+        vy: -55,
+        text: b.shieldHp === 0 ? 'SHIELD SHATTERED!' : 'SHIELD HIT!',
+        color: '#80f5ff',
+        life: 0,
+        maxLife: 0.72,
+        scale: 1.15,
+      });
+      if (b.shieldHp === 0) {
+        b.coreExposed = true;
+        b.state = 'stunned';
+        b.stateTimer = 2.6;
+        this.showToast('Crystal Shield shattered — strike the Warden Core!', 2.2);
+      }
+      return;
+    }
+
     const actual = b.coreExposed ? dmg * 2 : dmg;
     b.hp = Math.max(0, b.hp - actual);
     b.hitFlash = 0.2;
@@ -1227,14 +1420,18 @@ export class PrimusGameEngine {
 
     if (b.hp <= 0) {
       b.defeated = true;
-      this.score += 1000;
-      primusService.logEvent('BOSS_DEFEAT', 1000, 0, this.elapsedMs);
+      this.score += b.bossType === 'overlord' ? 2000 : 1000;
+      primusService.logEvent('BOSS_DEFEAT', b.bossType === 'overlord' ? 2000 : 1000, 0, this.elapsedMs);
       soundEngine.playObelisk();
       soundEngine.playPurify();
       this.shakeMag = 16;
-      this.spawnStarBurst(b.x + b.w / 2, b.y + b.h / 2, '#ffe066', 44);
-      this.spawnFeatherBurst(b.x + b.w / 2, b.y + b.h / 2, 16);
-      this.showToast('Colossus purified! Enter the awakened Runic Portal!', 4.0);
+      this.spawnStarBurst(b.x + b.w / 2, b.y + b.h / 2, '#ffe066', 48);
+      this.spawnFeatherBurst(b.x + b.w / 2, b.y + b.h / 2, 18);
+      const victoryToast =
+        b.bossType === 'overlord'
+          ? 'Sovereign Shadow Overlord purified! Enter the Golden Crown Portal!'
+          : `${b.bossName} purified! Enter the awakened Runic Portal!`;
+      this.showToast(victoryToast, 4.2);
       this.companion.mood = 'happy';
       this.companion.moodTimer = 4;
     }
@@ -1456,6 +1653,7 @@ export class PrimusGameEngine {
     const stars = Math.min(3, Math.max(1, this.starsCollected || (this.coins >= 45 ? 2 : 1)));
     const receipt = await primusService.finalizeAndVerifyRun({
       stageId: this.level.id,
+      worldId: this.level.world,
       stageName: this.level.name,
       score: this.score,
       coins: this.coins,
@@ -1555,6 +1753,8 @@ export class PrimusGameEngine {
     this.callbacks.onHudUpdate({
       screen: this.screen,
       levelId: this.level.id,
+      worldId: this.level.world,
+      worldName: this.level.worldName,
       levelName: this.level.name,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
@@ -1575,7 +1775,8 @@ export class PrimusGameEngine {
       boss:
         this.boss && !this.boss.defeated
           ? {
-              name: 'Corrupted Stone Colossus',
+              name: this.boss.bossName,
+              bossType: this.boss.bossType,
               hp: this.boss.hp,
               maxHp: this.boss.maxHp,
               phase: this.boss.phase,

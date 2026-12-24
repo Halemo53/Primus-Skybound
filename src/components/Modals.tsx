@@ -1,26 +1,33 @@
 import { useState } from 'react';
 import {
+  Award,
   CheckCircle2,
   ChevronRight,
   Copy,
+  Crown,
   Download,
+  Eye,
   Lock,
   Map as MapIcon,
   Play,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Star,
   Trophy,
   X,
   HelpCircle,
 } from 'lucide-react';
-import { RAW_LEVELS } from '../game/levels';
+import { RAW_LEVELS, WORLD_INFO, WORLD_LEVELS } from '../game/levels';
 import type {
+  GrandMasterReceipt,
   HudSnapshot,
   LeaderboardEntry,
   PrimusMode,
   PrimusRunReceipt,
   StageProgress,
+  WorldCrest,
+  WorldId,
 } from '../game/types';
 
 function formatTime(ms: number): string {
@@ -114,38 +121,176 @@ export function TitleOverlay({
   );
 }
 
+function downloadJsonFile(data: unknown, filename: string) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function StageSelectModal({
   progress,
+  worldCrests,
+  grandMasterReceipt,
+  unlockAllPreview,
+  onToggleUnlockAll,
   onSelectStage,
   onClose,
 }: {
   progress: StageProgress[];
+  worldCrests: WorldCrest[];
+  grandMasterReceipt: GrandMasterReceipt | null;
+  unlockAllPreview: boolean;
+  onToggleUnlockAll: () => void;
   onSelectStage: (stageId: number) => void;
   onClose: () => void;
 }) {
+  const latestUnlockedId = progress.filter((p) => p.unlocked).slice(-1)[0]?.stageId || 1;
+  const defaultWorld = Math.min(4, Math.max(1, Math.ceil(latestUnlockedId / 5))) as WorldId;
+  const [activeWorld, setActiveWorld] = useState<WorldId>(defaultWorld);
+
+  const clearedCount = progress.filter((p) => p.cleared).length;
+  const worldMeta = WORLD_INFO.find((w) => w.id === activeWorld) || WORLD_INFO[0];
+  const worldStages = WORLD_LEVELS[activeWorld] || [];
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d243d]/65 p-4 backdrop-blur-none">
-      <div className="relative flex w-full max-w-4xl flex-col gap-5 rounded-3xl border-2 border-[#f2c86f] bg-gradient-to-b from-[#1e4d7b] to-[#13314f] p-6 text-white shadow-2xl">
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d243d]/72 p-3 sm:p-5 backdrop-blur-none">
+      <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col gap-4 overflow-y-auto rounded-3xl border-2 border-[#f2c86f] bg-gradient-to-b from-[#1e4d7b] to-[#112a45] p-5 text-white shadow-2xl sm:p-6">
+        {/* Top Header */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-3xl font-bold text-[#fff3cf]">Sky Islands Map</h2>
-            <p className="text-sm text-[#c7e3ff]">Choose an island on your journey to the Giant Tree Citadel.</p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-display text-2xl font-bold text-[#fff3cf] sm:text-3xl">
+                4-World Sky Map
+              </h2>
+              <span className="rounded-lg border border-[#ffd978]/45 bg-[#102944]/85 px-2.5 py-0.5 text-xs font-extrabold text-[#ffe487] tabular-nums whitespace-nowrap">
+                {clearedCount} / {RAW_LEVELS.length} Cleared
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[#c7e3ff] sm:text-sm">
+              Journey across 4 realms and 20 handcrafted sky stages to reclaim the Sacred Tree.
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Stage Select"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {grandMasterReceipt && (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadJsonFile(grandMasterReceipt, 'primus-skybound-grand-master-20.json')
+                }
+                className="flex items-center gap-1.5 rounded-xl border border-[#8effd2]/60 bg-[#124a42] px-3 py-2 text-xs font-bold text-[#ccffea] transition hover:bg-[#196358] cursor-pointer whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Grand Master 20/20 Proof</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleUnlockAll}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                unlockAllPreview
+                  ? 'border-[#ffe28a] bg-[#f0a42a] text-[#291503]'
+                  : 'border-white/30 bg-[#123252]/85 text-[#e6f3ff] hover:bg-[#1a436e]'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>
+                {unlockAllPreview ? 'All 20 Unlocked (Preview)' : 'Unlock All Stages (Preview)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Stage Select"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
-        {/* 5 Handcrafted Floating Island Nodes */}
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-          {RAW_LEVELS.map((lvl) => {
+        {/* World Clear Crests Strip */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {WORLD_INFO.map((w) => {
+            const crest = worldCrests.find((c) => c.worldId === w.id);
+            return (
+              <div
+                key={w.id}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                  crest
+                    ? 'border-[#ffd978]/65 bg-[#123a46]/85 text-[#fff7db]'
+                    : 'border-white/12 bg-[#0e243b]/70 text-[#97b7d6]'
+                }`}
+              >
+                <Award
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: crest ? w.accentHex : 'rgba(255,255,255,0.28)' }}
+                />
+                <div className="min-w-0">
+                  <div className="truncate font-bold">World {w.id} Crest</div>
+                  <div className="truncate text-[10px] opacity-85">
+                    {crest ? `${w.bossName} Defeated` : `Defeat Stage ${w.bossStageId} Boss`}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 4 World Selector Tabs */}
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {WORLD_INFO.map((w) => {
+            const stages = WORLD_LEVELS[w.id];
+            const worldCleared = stages.filter(
+              (lvl) => progress.find((p) => p.stageId === lvl.id)?.cleared
+            ).length;
+            const selected = activeWorld === w.id;
+            const startNum = (w.id - 1) * 5 + 1;
+            const endNum = w.id * 5;
+            return (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setActiveWorld(w.id)}
+                className={`flex flex-col rounded-2xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                  selected
+                    ? `border-[#ffe28a] bg-gradient-to-b ${w.badgeBg} shadow-[0_0_16px_rgba(255,217,120,0.22)]`
+                    : 'border-white/20 bg-[#133252]/75 hover:border-white/40 hover:bg-[#194069]/85'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span style={{ color: w.accentHex }}>
+                    World {w.id} ({startNum}–{endNum})
+                  </span>
+                  <span className="text-[#e6f3ff] tabular-nums">{worldCleared}/5</span>
+                </div>
+                <div className="mt-0.5 truncate text-sm font-extrabold text-[#fff8e6]">
+                  {w.name}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active World Subtitle */}
+        <div className="flex items-center justify-between rounded-xl border border-white/15 bg-[#0f2944]/75 px-4 py-2 text-xs text-[#d6ebff]">
+          <span className="font-semibold">{worldMeta.subtitle}</span>
+          <span className="hidden font-bold text-[#ffd978] sm:inline whitespace-nowrap">
+            Boss: {worldMeta.bossName}
+          </span>
+        </div>
+
+        {/* 5 Stage Nodes for Selected World */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {worldStages.map((lvl) => {
             const st = progress.find((p) => p.stageId === lvl.id);
-            const unlocked = st?.unlocked ?? lvl.id === 1;
+            const unlocked = unlockAllPreview || (st?.unlocked ?? lvl.id === 1);
             const stars = st?.bestStars ?? 0;
             return (
               <button
@@ -155,20 +300,25 @@ export function StageSelectModal({
                 onClick={() => onSelectStage(lvl.id)}
                 className={`group relative flex flex-col justify-between rounded-2xl border p-4 text-left transition ${
                   unlocked
-                    ? 'border-[#e6c473]/60 bg-[#21588c]/70 hover:-translate-y-1 hover:border-[#ffe28a] hover:bg-[#2869a6]/85 cursor-pointer'
+                    ? lvl.isBossStage
+                      ? 'border-[#ffd978] bg-gradient-to-b from-[#3d3169]/90 to-[#1f3b6e]/90 hover:-translate-y-1 hover:border-[#fff0a8] cursor-pointer'
+                      : 'border-[#e6c473]/60 bg-[#21588c]/75 hover:-translate-y-1 hover:border-[#ffe28a] hover:bg-[#2869a6]/90 cursor-pointer'
                     : 'border-white/15 bg-[#0f2942]/60 opacity-65 cursor-not-allowed'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between text-xs font-bold text-[#ffd978]">
-                    <span>Stage {lvl.id}</span>
+                    <span className="flex items-center gap-1">
+                      {lvl.isBossStage && <Crown className="h-3.5 w-3.5 text-[#ffd447]" />}
+                      <span>Stage {lvl.id}</span>
+                    </span>
                     {!unlocked ? (
                       <Lock className="h-3.5 w-3.5 text-white/60" />
                     ) : st?.verified ? (
                       <ShieldCheck className="h-4 w-4 text-[#86efac]" />
                     ) : null}
                   </div>
-                  <h3 className="font-display mt-1.5 text-lg font-bold leading-tight text-[#fff9e8]">
+                  <h3 className="font-display mt-1.5 text-base font-bold leading-tight text-[#fff9e8]">
                     {lvl.name}
                   </h3>
                   <p className="mt-1 text-xs text-[#c7e2fc]">{lvl.subtitle}</p>
@@ -187,7 +337,9 @@ export function StageSelectModal({
                   </div>
                   <div className="flex items-center justify-between text-[11px] font-semibold text-[#e6f3ff] tabular-nums">
                     <span>Best {st?.bestCoins ?? 0} coins</span>
-                    {unlocked && <ChevronRight className="h-3.5 w-3.5 text-[#ffd978] transition group-hover:translate-x-0.5" />}
+                    {unlocked && (
+                      <ChevronRight className="h-3.5 w-3.5 text-[#ffd978] transition group-hover:translate-x-0.5" />
+                    )}
                   </div>
                 </div>
               </button>
@@ -356,7 +508,7 @@ export function ControlsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <p className="text-xs text-[#c7e3ff]">
-          Hold Jump in mid-air to glide smoothly and catch waterfall updrafts. Strike cracked golden blocks, shadow foes, and Runic Obelisk switches with your Sunburst Wing Slash. Dash straight through glowing cyan energy barriers!
+          Hold Jump in mid-air to glide through waterfall updrafts and golden Wind Gust streams, bounce skyward off Cloud Pads, and time jumps across shimmering Phase Platforms. Strike cracked blocks, foes, and Runic Obelisks with Sunburst Wing Slash, and Shadow Dash right through cyan and prism barriers!
         </p>
       </div>
     </div>
@@ -482,14 +634,19 @@ export function VictoryModal({
   };
 
   const handleDownload = () => {
-    const blob = new Blob([JSON.stringify(receipt, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `primus-skybound-receipt-stage-${receipt.stageId}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(receipt, `primus-skybound-receipt-stage-${receipt.stageId}.json`);
   };
+
+  const bossHeading =
+    receipt.stageId === 5
+      ? 'Colossus Purified!'
+      : receipt.stageId === 10
+      ? 'Wind Wyvern Tamed!'
+      : receipt.stageId === 15
+      ? 'Prism Warden Shattered!'
+      : receipt.stageId === 20
+      ? 'Sacred Tree Reclaimed!'
+      : 'Island Cleared!';
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0c2138]/70 p-4 backdrop-blur-none">
@@ -506,11 +663,51 @@ export function VictoryModal({
         </div>
 
         <div>
-          <h2 className="font-display text-3xl font-extrabold text-[#fff4cf]">
-            {receipt.stageId === 5 ? 'Citadel Reclaimed!' : 'Island Cleared!'}
-          </h2>
-          <p className="text-sm font-medium text-[#cbe5ff]">{receipt.stageName}</p>
+          <h2 className="font-display text-3xl font-extrabold text-[#fff4cf]">{bossHeading}</h2>
+          <p className="text-sm font-medium text-[#cbe5ff]">
+            World {receipt.worldId} · Stage {receipt.stageId}: {receipt.stageName}
+          </p>
         </div>
+
+        {receipt.worldCrestAwarded && (
+          <div className="flex w-full items-center gap-2.5 rounded-2xl border border-[#ffd978]/65 bg-[#332754]/85 px-4 py-2.5 text-left">
+            <Award className="h-6 w-6 shrink-0 text-[#ffd447]" />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-[#ffe99e]">
+                World {receipt.worldCrestAwarded.worldId} Clear Crest Awarded!
+              </div>
+              <div className="truncate text-[11px] text-[#e0d6ff]">
+                {receipt.worldCrestAwarded.bossName} Defeated
+              </div>
+            </div>
+          </div>
+        )}
+
+        {receipt.grandMasterReceipt && (
+          <div className="flex w-full flex-col gap-2 rounded-2xl border border-[#8effd2]/65 bg-[#12453e]/85 p-3.5 text-left">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#b8ffe4]">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#8effd2]" />
+              <span>{receipt.grandMasterReceipt.title}</span>
+            </div>
+            <p className="text-[11px] text-[#d6fff0]">
+              All 20 stages and 4 World Guardians cleared! Total Score:{' '}
+              {receipt.grandMasterReceipt.totalScore}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                downloadJsonFile(
+                  receipt.grandMasterReceipt,
+                  'primus-skybound-grand-master-20.json'
+                )
+              }
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#257a6c] py-1.5 text-xs font-bold text-white transition hover:bg-[#2f9685] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download Grand Master 20/20 Proof</span>
+            </button>
+          </div>
+        )}
 
         {/* Clean Stats Row */}
         <div className="grid w-full grid-cols-3 gap-2 rounded-2xl bg-[#0e263f]/70 p-3 text-center tabular-nums">

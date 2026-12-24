@@ -417,6 +417,29 @@ class SoundEngine {
     });
   }
 
+  public playWindGust(): void {
+    this.playNoiseBurst(0.28, 1250, 0.11);
+  }
+
+  public playPrismBeam(): void {
+    const ready = this.getReady();
+    if (!ready) return;
+    const { ctx, out } = ready;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.35);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
   public playVictory(): void {
     const ready = this.getReady();
     if (!ready) return;

@@ -48,6 +48,8 @@ export interface PlatformFxRefs {
   mistSprites: THREE.Sprite[];
   splashRings: THREE.Mesh[];
   swayProps: THREE.Object3D[];
+  windmills?: THREE.Object3D[];
+  phasePlatforms?: Map<string, { group: THREE.Group; mats: THREE.MeshStandardMaterial[] }>;
 }
 
 export function buildPlatformGroup(
@@ -58,11 +60,71 @@ export function buildPlatformGroup(
   const g = new THREE.Group();
   const w = p.w * WORLD_SCALE;
   const h = p.h * WORLD_SCALE;
-  const depth = p.kind === 'bridge' ? 2.2 : p.kind === 'citadel' ? 4.5 : 3.35;
+  const biome = p.biome ?? 1;
+  const depth = p.kind === 'bridge' || p.kind === 'phase' ? 2.2 : p.kind === 'citadel' || p.kind === 'temple' ? 4.5 : 3.35;
   const seed = p.decorSeed || 17;
+
+  const topMap =
+    biome === 2
+      ? textures.sandGrass
+      : biome === 3
+      ? textures.twilightTop
+      : biome === 4
+      ? textures.marbleGold
+      : textures.grass;
+  const cliffMap =
+    biome === 2
+      ? textures.sandRock
+      : biome === 3
+      ? textures.twilightCrystal
+      : textures.rock;
+  const stoneTint =
+    biome === 2 ? 0xe8c796 : biome === 3 ? 0x624d8c : biome === 4 ? 0xf5f0df : 0xffffff;
+  const vineColor =
+    biome === 2 ? 0xb59a45 : biome === 3 ? 0x9b66ff : biome === 4 ? 0x4ee6a8 : 0x56bd40;
 
   // Top surface is flush at local y = 0
   g.position.set((p.x + p.w / 2) * WORLD_SCALE, -p.y * WORLD_SCALE, 0);
+
+  if (p.kind === 'phase') {
+    const pGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(w, 2.25, 0.34), {
+      depth: 0.42,
+      bevelEnabled: true,
+      bevelThickness: 0.14,
+      bevelSize: 0.12,
+      bevelSegments: 3,
+    });
+    pGeo.rotateX(Math.PI / 2);
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: biome === 4 ? 0x99ffe0 : 0xc68aff,
+      emissive: biome === 4 ? 0x1fc496 : 0x7b2cff,
+      emissiveIntensity: 0.72,
+      roughness: 0.25,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const slab = new THREE.Mesh(pGeo, slabMat);
+    slab.position.y = -0.14;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    g.add(slab);
+
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: biome === 4 ? 0xd9ffef : 0xf0d6ff,
+      emissive: biome === 4 ? 0x5effc7 : 0xc76bff,
+      emissiveIntensity: 1.5,
+      transparent: true,
+      opacity: 0.95,
+      toneMapped: false,
+    });
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 0.12, 2.38), rimMat);
+    rim.position.y = -0.35;
+    g.add(rim);
+
+    fx.phasePlatforms?.set(p.id, { group: g, mats: [slabMat, rimMat] });
+    return g;
+  }
 
   if (p.kind === 'bridge') {
     const slabGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(w, depth, 0.28), {
@@ -76,6 +138,7 @@ export function buildPlatformGroup(
     const slab = new THREE.Mesh(
       slabGeo,
       new THREE.MeshStandardMaterial({
+        color: stoneTint,
         map: textures.stone,
         bumpMap: textures.stoneBump,
         bumpScale: 0.04,
@@ -99,7 +162,7 @@ export function buildPlatformGroup(
     const grassCap = new THREE.Mesh(
       grassCapGeo,
       new THREE.MeshStandardMaterial({
-        map: textures.grass,
+        map: topMap,
         bumpMap: textures.grassBump,
         bumpScale: 0.03,
         roughness: 0.8,
@@ -159,7 +222,7 @@ export function buildPlatformGroup(
     const cap = new THREE.Mesh(
       capGeo,
       new THREE.MeshStandardMaterial({
-        map: textures.grass,
+        map: topMap,
         bumpMap: textures.grassBump,
         bumpScale: 0.03,
         roughness: 0.8,
@@ -183,7 +246,7 @@ export function buildPlatformGroup(
     const cMesh = new THREE.Mesh(
       cGeo,
       new THREE.MeshStandardMaterial({
-        color: 0xdccbb0,
+        color: biome === 3 ? 0x9b86c7 : biome === 4 ? 0xf0ebd8 : 0xdccbb0,
         map: textures.stone,
         bumpMap: textures.stoneBump,
         bumpScale: 0.055,
@@ -197,10 +260,9 @@ export function buildPlatformGroup(
     return g;
   }
 
-  // ---- LUSH ORGANIC FLOATING SKY ISLAND / PILLAR / CITADEL ----
-  const isCitadel = p.kind === 'citadel';
+  // ---- LUSH ORGANIC FLOATING SKY ISLAND / PILLAR / CITADEL / TEMPLE ----
+  const isCitadel = p.kind === 'citadel' || p.kind === 'temple';
 
-  // Soft pillowy beveled grass / flagstone cushion cap with procedural bump map
   const cushionGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(w + 0.16, depth + 0.16, 0.65), {
     depth: 0.36,
     bevelEnabled: true,
@@ -210,11 +272,11 @@ export function buildPlatformGroup(
   });
   cushionGeo.rotateX(Math.PI / 2);
   const cushionMat = new THREE.MeshStandardMaterial({
-    map: isCitadel ? textures.flagstone : textures.grass,
+    map: p.kind === 'temple' ? textures.marbleGold : isCitadel ? textures.flagstone : topMap,
     bumpMap: isCitadel ? textures.flagstoneBump : textures.grassBump,
     bumpScale: isCitadel ? 0.045 : 0.035,
-    roughness: isCitadel ? 0.68 : 0.78,
-    metalness: 0.02,
+    roughness: isCitadel ? 0.64 : 0.78,
+    metalness: p.kind === 'temple' ? 0.08 : 0.02,
     envMapIntensity: 0.28,
   });
   const cushion = new THREE.Mesh(cushionGeo, cushionMat);
@@ -225,10 +287,10 @@ export function buildPlatformGroup(
 
   // Sculpted organic rocky cliff underside with rock strata bump map
   const rockMat = new THREE.MeshStandardMaterial({
-    map: textures.rock,
+    map: cliffMap,
     bumpMap: textures.rockBump,
     bumpScale: 0.065,
-    color: isCitadel ? 0xa3a8b5 : 0xc7a073,
+    color: p.kind === 'temple' ? 0xcfd6c8 : isCitadel ? 0xa3a8b5 : biome === 2 ? 0xd99e6c : biome === 3 ? 0x6e54a3 : 0xc7a073,
     roughness: 0.88,
     flatShading: true,
     envMapIntensity: 0.25,
@@ -248,8 +310,13 @@ export function buildPlatformGroup(
     g.add(oc);
   });
 
-  // Curved hanging mossy vines along front rim (gently swaying!)
-  const vineMat = new THREE.MeshStandardMaterial({ color: 0x56bd40, roughness: 0.72 });
+  // Curved hanging vines / sacred glowing roots along front rim
+  const vineMat = new THREE.MeshStandardMaterial({
+    color: vineColor,
+    emissive: p.kind === 'temple' ? 0x168a5c : biome === 3 ? 0x451299 : 0x000000,
+    emissiveIntensity: p.kind === 'temple' ? 0.65 : biome === 3 ? 0.55 : 0,
+    roughness: 0.72,
+  });
   const vineCount = Math.max(2, Math.floor(w / 1.8));
   for (let i = 0; i < vineCount; i++) {
     const vx = -w * 0.4 + (i / Math.max(1, vineCount - 1)) * w * 0.8;
@@ -340,9 +407,10 @@ export function buildPlatformGroup(
     }
   }
 
-  // Ancient Weathered Mossy Stone Pillars
+  // Ancient Weathered Stone Pillars
   if (p.hasRuin) {
     const ruinMat = new THREE.MeshStandardMaterial({
+      color: stoneTint,
       map: textures.stone,
       bumpMap: textures.stoneBump,
       bumpScale: 0.045,
@@ -364,9 +432,10 @@ export function buildPlatformGroup(
     g.add(p2);
   }
 
-  // Ancient Mossy Broken Arch
+  // Ancient Broken Arch
   if (p.hasArch) {
     const archMat = new THREE.MeshStandardMaterial({
+      color: stoneTint,
       map: textures.stone,
       bumpMap: textures.stoneBump,
       bumpScale: 0.045,
@@ -389,10 +458,81 @@ export function buildPlatformGroup(
     g.add(lintel);
     const mossCap = new THREE.Mesh(
       new THREE.BoxGeometry(1.9, 0.18, 0.78),
-      new THREE.MeshStandardMaterial({ map: textures.grass, bumpMap: textures.grassBump, bumpScale: 0.03, roughness: 0.8 })
+      new THREE.MeshStandardMaterial({ map: topMap, bumpMap: textures.grassBump, bumpScale: 0.03, roughness: 0.8 })
     );
     mossCap.position.set(ax - 0.5, 3.3, az);
     g.add(mossCap);
+  }
+
+  // World 2 Spinning Windmill Tower
+  if (p.hasWindmill) {
+    const wmGroup = new THREE.Group();
+    wmGroup.position.set(-w * 0.22, 0, -depth * 0.36);
+
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0xe8c796, map: textures.stone, roughness: 0.74 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0xc9542b, roughness: 0.55 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7d4c24, roughness: 0.72 });
+    const sailMat = new THREE.MeshStandardMaterial({ color: 0xfff5de, roughness: 0.65, side: THREE.DoubleSide });
+
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.86, 3.4, 10), towerMat);
+    tower.position.y = 1.7;
+    tower.castShadow = true;
+    wmGroup.add(tower);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.84, 1.15, 10), roofMat);
+    roof.position.y = 3.92;
+    roof.castShadow = true;
+    wmGroup.add(roof);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 2.85, 0.72);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 10), woodMat);
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+
+    for (let s = 0; s < 4; s++) {
+      const bladePivot = new THREE.Group();
+      bladePivot.rotation.z = (Math.PI / 2) * s;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.25, 0.08), woodMat);
+      spar.position.y = 1.12;
+      bladePivot.add(spar);
+
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 1.65), sailMat);
+      sail.position.set(0.28, 1.25, 0.03);
+      bladePivot.add(sail);
+      rotor.add(bladePivot);
+    }
+    wmGroup.add(rotor);
+    g.add(wmGroup);
+    fx.windmills?.push(rotor);
+  }
+
+  // World 3 Glowing Amethyst & Cyan Crystal Clusters
+  if (p.hasCrystals) {
+    const cColors = [0xb366ff, 0x5ceeff, 0xe875ff];
+    const cCount = Math.max(2, Math.floor(w / 3.4));
+    for (let i = 0; i < cCount; i++) {
+      const cx = -w * 0.36 + (i / Math.max(1, cCount - 1)) * w * 0.72;
+      const col = cColors[i % cColors.length];
+      const cMat = new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 0.95,
+        roughness: 0.16,
+        metalness: 0.25,
+        toneMapped: false,
+      });
+      const cluster = new THREE.Group();
+      cluster.position.set(cx, 0, -depth * 0.38);
+      for (let k = 0; k < 3; k++) {
+        const ch = 0.55 + ((i + k) % 3) * 0.28;
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.16, ch, 5), cMat);
+        shard.position.set((k - 1) * 0.16, ch * 0.45, (k % 2) * 0.08);
+        shard.rotation.z = (k - 1) * -0.26;
+        cluster.add(shard);
+      }
+      g.add(cluster);
+    }
   }
 
   // Translucent 3D Cascading Waterfall with foamy curved lip, rising mist spheres & sparkling splash rings
@@ -650,6 +790,38 @@ export function buildMushroomGroup(m: Mushroom, textures: ProceduralTextures): T
   const g = new THREE.Group();
   const w = m.w * WORLD_SCALE;
   g.position.set((m.x + m.w / 2) * WORLD_SCALE, -m.y * WORLD_SCALE, 0);
+
+  if (m.kind === 'cloud_pad') {
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e6,
+      emissive: 0xffc857,
+      emissiveIntensity: 0.35,
+      roughness: 0.55,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x70f0ff,
+      emissive: 0x26d4ff,
+      emissiveIntensity: 1.25,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(w * 0.44, 0.075, 8, 20), trimMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.24;
+    g.add(ring);
+
+    [
+      [0, 0.46, 0, w * 0.36],
+      [-w * 0.26, 0.38, 0.04, w * 0.26],
+      [w * 0.26, 0.38, -0.04, w * 0.26],
+    ].forEach(([cx, cy, cz, r]) => {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
+      puff.scale.set(1.15, 0.72, 1.0);
+      puff.position.set(cx, cy, cz);
+      puff.castShadow = true;
+      g.add(puff);
+    });
+    return g;
+  }
 
   const stalk = new THREE.Mesh(
     new THREE.CylinderGeometry(w * 0.2, w * 0.25, 0.72, 14),

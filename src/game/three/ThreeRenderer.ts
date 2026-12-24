@@ -29,7 +29,7 @@ import {
   type PlatformFxRefs,
 } from './worldModels';
 import {
-  buildBossColossus,
+  buildBossRig,
   buildEnemyRig,
   createSharedEnemyGeometries,
   type BossRig,
@@ -81,6 +81,9 @@ function findGroundBelowOwl(
     if (pl.kind === 'crumble' && (pl.crumbleState === 'falling' || pl.crumbleState === 'respawning')) {
       continue;
     }
+    if (pl.kind === 'phase' && pl.phaseSolid === false) {
+      continue;
+    }
     if (centerXpx >= pl.x - 10 && centerXpx <= pl.x + pl.w + 10 && pl.y >= footYpx - 18) {
       if (bestY === null || pl.y < bestY) bestY = pl.y;
     }
@@ -128,6 +131,7 @@ export class ThreeRenderer {
   // Sky & Background
   private skyDome: THREE.Mesh;
   private skyMat: THREE.ShaderMaterial;
+  private starPoints!: THREE.Points;
   private cloudGroup = new THREE.Group();
   private castleGroup: THREE.Group;
   private dustPoints: THREE.Points;
@@ -136,7 +140,13 @@ export class ThreeRenderer {
   private worldGroup = new THREE.Group();
   private titleGroup = new THREE.Group();
   private titleFx: PlatformFxRefs = { mistSprites: [], splashRings: [], swayProps: [] };
-  private worldFx: PlatformFxRefs = { mistSprites: [], splashRings: [], swayProps: [] };
+  private worldFx: PlatformFxRefs = {
+    mistSprites: [],
+    splashRings: [],
+    swayProps: [],
+    windmills: [],
+    phasePlatforms: new Map(),
+  };
 
   // Title Hero & Companion
   private titleOwl: OwlHeroRig;
@@ -298,6 +308,31 @@ export class ThreeRenderer {
     });
     this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(180, 28, 20), this.skyMat);
     this.scene.add(this.skyDome);
+
+    // Twilight Starfield (visible in World 3)
+    const starCount = 160;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = (Math.random() - 0.5) * 140;
+      starPos[i * 3 + 1] = 2 + Math.random() * 44;
+      starPos[i * 3 + 2] = -32 - Math.random() * 45;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starPoints = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({
+        map: this.textures.sparkle,
+        size: 0.72,
+        color: 0xf4e3ff,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.starPoints.visible = false;
+    this.scene.add(this.starPoints);
 
     this.buildClouds();
     this.scene.add(this.cloudGroup);
@@ -587,7 +622,13 @@ export class ThreeRenderer {
       disposeObject3D(m, this.sharedGeoSet);
     });
     this.updraftMeshes = [];
-    this.worldFx = { mistSprites: [], splashRings: [], swayProps: [] };
+    this.worldFx = {
+      mistSprites: [],
+      splashRings: [],
+      swayProps: [],
+      windmills: [],
+      phasePlatforms: new Map(),
+    };
 
     if (this.bossRig) {
       this.worldGroup.remove(this.bossRig.root);
@@ -600,6 +641,12 @@ export class ThreeRenderer {
     this.skyMat.uniforms.bottomColor.value.set(level.sky.horizon);
     (this.scene.fog as THREE.Fog).color.set(level.sky.horizon);
 
+    this.sunLight.color.set(level.sky.sunLightColor || '#fff1cc');
+    this.hemiLight.color.set(level.sky.hemiSkyColor || '#9edbff');
+    this.hemiLight.groundColor.set(level.sky.hemiGroundColor || '#6e5b3f');
+    this.starPoints.visible = Boolean(level.sky.showStars);
+    (this.dustPoints.material as THREE.PointsMaterial).color.set(level.sky.moteColor || '#fff3b8');
+
     level.platforms.forEach((p) => {
       const grp = buildPlatformGroup(p, this.textures, this.worldFx);
       this.worldGroup.add(grp);
@@ -607,31 +654,53 @@ export class ThreeRenderer {
     });
 
     level.updrafts.forEach((u) => {
-      const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(u.w * WORLD_SCALE * 0.45, u.w * WORLD_SCALE * 0.5, u.h * WORLD_SCALE, 14, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xaaf2ff,
-          transparent: true,
-          opacity: 0.24,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      mesh.position.set((u.x + u.w / 2) * WORLD_SCALE, -(u.y + u.h / 2) * WORLD_SCALE, 0);
-      this.worldGroup.add(mesh);
-      this.updraftMeshes.push(mesh);
+      const isHoriz = u.kind === 'wind_h';
+      if (isHoriz) {
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(u.w * WORLD_SCALE, u.h * WORLD_SCALE * 0.72),
+          new THREE.MeshBasicMaterial({
+            map: this.textures.windStream,
+            color: 0xffefc2,
+            transparent: true,
+            opacity: 0.48,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          })
+        );
+        mesh.position.set((u.x + u.w / 2) * WORLD_SCALE, -(u.y + u.h / 2) * WORLD_SCALE, -0.15);
+        this.worldGroup.add(mesh);
+        this.updraftMeshes.push(mesh);
+      } else {
+        const mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(u.w * WORLD_SCALE * 0.45, u.w * WORLD_SCALE * 0.5, u.h * WORLD_SCALE, 14, 1, true),
+          new THREE.MeshBasicMaterial({
+            map: this.textures.windStream,
+            color: u.kind === 'wind_v' ? 0xffe49e : 0xaaf2ff,
+            transparent: true,
+            opacity: 0.32,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          })
+        );
+        mesh.position.set((u.x + u.w / 2) * WORLD_SCALE, -(u.y + u.h / 2) * WORLD_SCALE, 0);
+        this.worldGroup.add(mesh);
+        this.updraftMeshes.push(mesh);
+      }
     });
 
     level.barriers.forEach((b) => {
+      const isPrism = b.kind === 'prism';
+      const isGate = b.kind === 'gate';
       const mesh = new THREE.Mesh(
         new THREE.BoxGeometry(b.w * WORLD_SCALE, b.h * WORLD_SCALE, 2.2),
         new THREE.MeshStandardMaterial({
-          color: b.kind === 'gate' ? 0xffd252 : 0x5be3ff,
-          emissive: b.kind === 'gate' ? 0xf2a318 : 0x1ebdff,
+          color: isGate ? 0xffd252 : isPrism ? 0xe070ff : 0x5be3ff,
+          emissive: isGate ? 0xf2a318 : isPrism ? 0xa626ff : 0x1ebdff,
           emissiveIntensity: 1.5,
           transparent: true,
-          opacity: 0.64,
+          opacity: 0.66,
           toneMapped: false,
         })
       );
@@ -641,16 +710,19 @@ export class ThreeRenderer {
     });
 
     level.breakables.forEach((br) => {
+      const isCrystal = br.kind === 'crystal';
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(br.w * WORLD_SCALE, br.h * WORLD_SCALE, 1.5),
+        isCrystal
+          ? new THREE.OctahedronGeometry(Math.max(br.w, br.h) * WORLD_SCALE * 0.54, 0)
+          : new THREE.BoxGeometry(br.w * WORLD_SCALE, br.h * WORLD_SCALE, 1.5),
         new THREE.MeshStandardMaterial({
-          map: this.textures.stone,
+          map: isCrystal ? this.textures.twilightCrystal : this.textures.stone,
           bumpMap: this.textures.stoneBump,
           bumpScale: 0.045,
-          color: 0xe6c78e,
-          emissive: 0x7a5009,
-          emissiveIntensity: 0.34,
-          roughness: 0.7,
+          color: isCrystal ? 0xc278ff : 0xe6c78e,
+          emissive: isCrystal ? 0x621cc9 : 0x7a5009,
+          emissiveIntensity: isCrystal ? 0.65 : 0.34,
+          roughness: isCrystal ? 0.25 : 0.7,
         })
       );
       mesh.position.set((br.x + br.w / 2) * WORLD_SCALE, -(br.y + br.h / 2) * WORLD_SCALE, 0);
@@ -685,7 +757,7 @@ export class ThreeRenderer {
     });
 
     if (level.isBossStage) {
-      this.bossRig = buildBossColossus(this.textures);
+      this.bossRig = buildBossRig(level.bossType || 'colossus', this.textures);
       this.worldGroup.add(this.bossRig.root);
     }
   }
@@ -699,6 +771,11 @@ export class ThreeRenderer {
     this.skyMat.uniforms.midColor.value.set(0x4ebeff);
     this.skyMat.uniforms.bottomColor.value.set(0xdaf4ff);
     (this.scene.fog as THREE.Fog).color.set(0xb5e6ff);
+    this.sunLight.color.set('#fff1cc');
+    this.hemiLight.color.set('#9edbff');
+    this.hemiLight.groundColor.set('#6e5b3f');
+    this.starPoints.visible = false;
+    (this.dustPoints.material as THREE.PointsMaterial).color.set('#fff3b8');
 
     this.textures.waterfall.offset.y = -(time * 1.15) % 1;
     this.animateEnvironmentFx(this.titleFx, time);
@@ -753,11 +830,12 @@ export class ThreeRenderer {
     this.worldGroup.visible = true;
     this.syncLevel(level);
 
-    // Waterfall scroll, mist billowing, splash rings, swaying flowers/grass/vines
+    // Waterfall & wind-stream scroll, mist billowing, splash rings, windmills, swaying flowers/grass/vines
     this.textures.waterfall.offset.y = -(time * 1.25) % 1;
+    this.textures.windStream.offset.x = -(time * 1.8) % 1;
     this.animateEnvironmentFx(this.worldFx, time);
 
-    // Sync moving/crumbling platforms
+    // Sync moving / crumbling / phase platforms
     level.platforms.forEach((p) => {
       const m = this.platformMeshes.get(p.id);
       if (!m) return;
@@ -766,7 +844,18 @@ export class ThreeRenderer {
         shakeX = Math.sin(time * 55) * 0.08;
       }
       m.position.set((p.x + p.w / 2) * WORLD_SCALE + shakeX, -p.y * WORLD_SCALE, 0);
-      m.visible = !(p.kind === 'crumble' && p.crumbleState === 'respawning' && Math.floor(time * 12) % 2 === 0);
+      if (p.kind === 'phase') {
+        const ref = this.worldFx.phasePlatforms?.get(p.id);
+        const solid = p.phaseSolid !== false;
+        const warn = p.phaseWarn ?? 0;
+        const flicker = warn > 0 && solid ? (Math.sin(time * 32) > 0 ? 0.92 : 0.35) : solid ? 0.92 : 0.16;
+        ref?.mats.forEach((mat) => {
+          mat.opacity = flicker;
+        });
+        m.visible = true;
+      } else {
+        m.visible = !(p.kind === 'crumble' && p.crumbleState === 'respawning' && Math.floor(time * 12) % 2 === 0);
+      }
     });
 
     // Sync barriers
@@ -775,7 +864,7 @@ export class ThreeRenderer {
       if (!mesh) return;
       if (b.isOpen) {
         mesh.visible = false;
-      } else if (b.kind === 'dash' && b.cyclePeriod) {
+      } else if ((b.kind === 'dash' || b.kind === 'prism') && b.cyclePeriod) {
         const cycle = ((time + (b.activeOffset || 0)) % b.cyclePeriod) / b.cyclePeriod;
         mesh.visible = cycle < 0.68;
       } else {
@@ -1047,7 +1136,7 @@ export class ThreeRenderer {
       }
     });
 
-    // Sync Stage 5 Boss (Corrupted Stone Colossus)
+    // Sync World Bosses (Colossus / Wyvern / Warden / Overlord)
     if (this.bossRig && boss) {
       this.bossRig.root.visible = boss.active && !boss.defeated;
       if (this.bossRig.root.visible) {
@@ -1064,25 +1153,69 @@ export class ThreeRenderer {
           this.bossRig.bodyMat.emissiveIntensity = 2.8;
         } else if (isPhase2) {
           this.bossRig.bodyMat.emissive.setHex(0xff4070);
-          this.bossRig.bodyMat.emissiveIntensity = 2.1;
+          this.bossRig.bodyMat.emissiveIntensity = 2.0;
         } else {
-          this.bossRig.bodyMat.emissive.setHex(0x9933ff);
-          this.bossRig.bodyMat.emissiveIntensity = 1.25;
+          const baseEmissive =
+            boss.bossType === 'wyvern' ? 0x6b2205 : boss.bossType === 'warden' ? 0x621cc9 : boss.bossType === 'overlord' ? 0x5c119e : 0x9933ff;
+          this.bossRig.bodyMat.emissive.setHex(baseEmissive);
+          this.bossRig.bodyMat.emissiveIntensity = boss.bossType === 'wyvern' ? 0.5 : 1.25;
         }
 
         const pSpin = isPhase2 ? 3.5 : 1.4;
         this.bossRig.pauldronLeft.rotation.y = time * pSpin;
         this.bossRig.pauldronRight.rotation.y = -time * pSpin;
 
-        this.bossRig.armLeft.position.y = 1.55 + boss.armLift * 2.1;
-        this.bossRig.armRight.position.y = 1.55 + boss.armLift * 2.1;
+        if (boss.bossType === 'colossus' || boss.bossType === 'overlord') {
+          this.bossRig.armLeft.position.y = 1.55 + boss.armLift * 2.1;
+          this.bossRig.armRight.position.y = 1.55 + boss.armLift * 2.1;
+        }
+
+        if (boss.bossType === 'wyvern' && this.bossRig.wingLeft && this.bossRig.wingRight) {
+          const flap = Math.sin(time * (boss.state === 'dive' ? 16 : 9)) * 0.55;
+          this.bossRig.wingLeft.rotation.z = -flap + 0.15;
+          this.bossRig.wingRight.rotation.z = flap - 0.15;
+          this.bossRig.root.rotation.y = boss.facing === 1 ? 0.35 : -0.35;
+        }
+
+        if (this.bossRig.prismRing) {
+          this.bossRig.prismRing.rotation.y = time * (boss.state === 'beam' ? 4.2 : 1.5);
+          this.bossRig.prismRing.rotation.z = Math.sin(time * 1.3) * 0.25;
+        }
+
+        if (this.bossRig.shieldPlates) {
+          const shHp = boss.shieldHp ?? 0;
+          this.bossRig.shieldPlates.forEach((plate, idx) => {
+            plate.visible = !boss.coreExposed && idx < shHp;
+            const ang = time * 2.2 + (idx * Math.PI * 2) / 3;
+            plate.position.set(Math.cos(ang) * 2.2, 2.0 + Math.sin(time * 3 + idx) * 0.2, Math.sin(ang) * 1.2);
+            plate.rotation.y = -ang + Math.PI * 0.5;
+          });
+        }
+
+        if (this.bossRig.crownHalo) {
+          this.bossRig.crownHalo.rotation.z = time * 1.6;
+        }
+
+        if (this.bossRig.beamLeft && this.bossRig.beamRight) {
+          const firing = boss.state === 'beam' || boss.state === 'telegraph_beam';
+          this.bossRig.beamLeft.visible = firing;
+          this.bossRig.beamRight.visible = firing;
+          if (firing) {
+            const ang = boss.beamAngle ?? 0;
+            this.bossRig.beamLeft.rotation.z = -0.42 + ang;
+            this.bossRig.beamRight.rotation.z = 0.42 + ang;
+            const op = boss.state === 'telegraph_beam' ? 0.22 + Math.sin(time * 28) * 0.1 : 0.78;
+            (this.bossRig.beamLeft.material as THREE.MeshBasicMaterial).opacity = op;
+            (this.bossRig.beamRight.material as THREE.MeshBasicMaterial).opacity = op;
+          }
+        }
 
         this.bossRig.coreMat.color.setHex(boss.coreExposed ? 0xffe666 : isPhase2 ? 0xff70a6 : 0xc26bff);
         this.bossRig.coreMat.emissive.setHex(boss.coreExposed ? 0xffae00 : isPhase2 ? 0xff2e63 : 0x9933ff);
         this.bossRig.coreMat.emissiveIntensity = boss.coreExposed ? 2.6 : isPhase2 ? 2.3 : 1.8;
         this.bossRig.eyeMat.color.setHex(boss.coreExposed ? 0xffe066 : 0xff5a47);
 
-        // Floor slam telegraph zone
+        // Floor slam/dive telegraph zone
         const tzMat = this.bossRig.targetZone.material as THREE.MeshBasicMaterial;
         if (boss.slamTargetX !== undefined) {
           this.bossRig.targetZone.position.x = boss.slamTargetX * WORLD_SCALE - bossCenterX;
@@ -1093,7 +1226,7 @@ export class ThreeRenderer {
           tzMat.opacity = 0;
         }
 
-        // Expanding 3D golden-violet shockwave ring
+        // Expanding 3D shockwave ring
         if (boss.shockwaveAge !== undefined) {
           this.bossRig.shockwaveRing.visible = true;
           const swT = Math.min(1, boss.shockwaveAge / 0.85);
@@ -1224,6 +1357,12 @@ export class ThreeRenderer {
     for (let i = 0; i < fx.swayProps.length; i++) {
       fx.swayProps[i].rotation.z = Math.sin(time * 2.1 + i * 1.37) * 0.095;
     }
+
+    if (fx.windmills) {
+      for (let i = 0; i < fx.windmills.length; i++) {
+        fx.windmills[i].rotation.z = time * (1.25 + (i % 2) * 0.35);
+      }
+    }
   }
 
   private createProjectileMesh(pr: Projectile): THREE.Group {
@@ -1257,7 +1396,27 @@ export class ThreeRenderer {
       g.add(
         new THREE.Mesh(
           new THREE.SphereGeometry(0.32, 12, 10),
-          new THREE.MeshBasicMaterial({ color: 0xd166ff })
+          new THREE.MeshBasicMaterial({ color: pr.color || 0xd166ff })
+        )
+      );
+    } else if (pr.kind === 'tornado' || pr.kind === 'gust') {
+      const tw = new THREE.Mesh(
+        new THREE.ConeGeometry(0.55, 1.35, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: pr.kind === 'gust' ? 0xffeb99 : 0x70f5ff,
+          transparent: true,
+          opacity: 0.82,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      tw.rotation.x = Math.PI;
+      g.add(tw);
+    } else if (pr.kind === 'prism_beam') {
+      g.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(0.34, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xff70ff })
         )
       );
     } else if (pr.kind === 'boulder') {
@@ -1289,6 +1448,7 @@ export class ThreeRenderer {
       cg.position.x = ((((idx * 10 + time * (0.6 + (idx % 3) * 0.25)) % 190) + 190) % 190) - 95;
     });
     this.dustPoints.position.set(camX, Math.sin(time * 0.5) * 0.4, 0);
+    this.starPoints.position.set(camX * 0.94, 0, 0);
   }
 
   public dispose(): void {

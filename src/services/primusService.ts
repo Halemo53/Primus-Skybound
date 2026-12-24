@@ -12,11 +12,14 @@
  */
 
 import type {
+  GrandMasterReceipt,
   LeaderboardEntry,
   PrimusMode,
   PrimusRunReceipt,
   PrimusVerificationChecks,
   StageProgress,
+  WorldCrest,
+  WorldId,
 } from '../game/types';
 
 export interface PrimusSdkConfig {
@@ -48,8 +51,12 @@ interface EncryptedRunEvent {
 }
 
 const STORAGE_KEYS = {
-  PROGRESS: 'primus_skybound_progress_v1',
+  PROGRESS: 'primus_skybound_progress_v2',
+  LEGACY_PROGRESS: 'primus_skybound_progress_v1',
   LEADERBOARD: 'primus_skybound_leaderboard_v1',
+  CRESTS: 'primus_skybound_crests_v1',
+  GRAND_MASTER: 'primus_skybound_grandmaster_v1',
+  UNLOCK_ALL: 'primus_skybound_unlock_preview_v1',
   MODE: 'primus_skybound_mode_v1',
   PLAYER_NAME: 'primus_skybound_player_v1',
 };
@@ -59,7 +66,29 @@ const STAGE_NAMES: Record<number, string> = {
   2: 'Whispering Waterfalls',
   3: 'Sunken Sky-Arches',
   4: 'Citadel Ascent',
-  5: 'The Sacred Tree Citadel',
+  5: 'Lower Citadel Bridge',
+  6: 'Breeze Archway',
+  7: 'Windmill Terraces',
+  8: 'Amber Sky-Chasm',
+  9: 'Gale Watchtower',
+  10: 'Tempest Spire Peak',
+  11: 'Starlight Shards',
+  12: 'Echoing Crystal Bridge',
+  13: 'Prism Labyrinth',
+  14: 'Obsidian Observatory',
+  15: 'Eclipse Sanctuary',
+  16: 'Sacred Root Steps',
+  17: 'Hall of Ancient Mirrors',
+  18: 'Aether Gauntlet',
+  19: 'Citadel Apex',
+  20: 'Crown of the Sacred Tree',
+};
+
+const BOSS_STAGES: Record<number, { worldId: WorldId; worldName: string; bossName: string }> = {
+  5: { worldId: 1, worldName: 'Emerald Sky-Islands', bossName: 'Corrupted Stone Colossus' },
+  10: { worldId: 2, worldName: 'Golden Wind Spires', bossName: 'Tempest Wind Wyvern' },
+  15: { worldId: 3, worldName: 'Twilight Crystal Isles', bossName: 'Eclipse Prism Warden' },
+  20: { worldId: 4, worldName: 'Crown of the Sacred Tree', bossName: 'Sovereign Shadow Overlord' },
 };
 
 async function sha256Hex(input: string): Promise<string> {
@@ -389,6 +418,7 @@ class PrimusService {
 
   public async finalizeAndVerifyRun(reported: {
     stageId: number;
+    worldId: WorldId;
     stageName: string;
     score: number;
     coins: number;
@@ -420,8 +450,9 @@ class PrimusService {
       reported.coins <= Math.max(reported.coinTarget + 60, (snap?.coins ?? 0) + 5) &&
       (!snap || reported.coins === snap.coins);
     const checkpointSequenceValid = !snap || snap.stageId === reported.stageId;
+    const isBossStage = Boolean(BOSS_STAGES[reported.stageId]);
     const bossIntegrityValid =
-      reported.stageId !== 5 || (reported.bossDefeated && (!snap || snap.bossDefeated || snap.bossHits >= 4));
+      !isBossStage || (reported.bossDefeated && (!snap || snap.bossDefeated || snap.bossHits >= 4));
     const clearTimePlausible = reported.clearTimeMs >= 3500 && wallElapsed >= 3000;
     const stateTamperDetected =
       Boolean(snap?.tamperFlag) || !scoreChecksumValid || !coinBoundsValid || !checkpointSequenceValid;
@@ -439,6 +470,7 @@ class PrimusService {
       seed: snap?.seed || 'direct',
       chainTip: snap?.chainTip || '0x0',
       stageId: reported.stageId,
+      worldId: reported.worldId,
       score: reported.score,
       coins: reported.coins,
       stars: reported.stars,
@@ -460,7 +492,7 @@ class PrimusService {
 
     const attestationHash =
       liveResult.attestationHash ||
-      '0x' + (await sha256Hex(`PRIMUS_SKYBOUND_V1|${runDigest}|${timestamp}|${this.mode}`));
+      '0x' + (await sha256Hex(`PRIMUS_SKYBOUND_V2|${runDigest}|${timestamp}|${this.mode}`));
 
     const verified =
       !stateTamperDetected &&
@@ -477,6 +509,7 @@ class PrimusService {
       timestamp,
       mode: this.mode,
       stageId: reported.stageId,
+      worldId: reported.worldId,
       stageName: reported.stageName || STAGE_NAMES[reported.stageId] || 'Sky Island',
       score: reported.score,
       coins: reported.coins,
@@ -495,15 +528,36 @@ class PrimusService {
       extensionAvailable: this.isExtensionDetected(),
     };
 
+    const bossInfo = BOSS_STAGES[reported.stageId];
+    if (bossInfo && reported.bossDefeated) {
+      const crest: WorldCrest = {
+        worldId: bossInfo.worldId,
+        worldName: bossInfo.worldName,
+        bossName: bossInfo.bossName,
+        stageId: reported.stageId,
+        score: reported.score,
+        verified,
+        clearedAt: timestamp,
+      };
+      this.saveWorldCrest(crest);
+      receipt.worldCrestAwarded = crest;
+    }
+
     this.saveProgressFromReceipt(receipt);
+
+    const updatedProgress = this.loadProgress();
+    if (updatedProgress.every((p) => p.cleared)) {
+      receipt.grandMasterReceipt = await this.issueGrandMasterReceipt(updatedProgress);
+    }
+
     this.activeCapsule = null;
     return receipt;
   }
 
   public loadProgress(): StageProgress[] {
-    const defaults: StageProgress[] = [1, 2, 3, 4, 5].map((id) => ({
-      stageId: id,
-      unlocked: id === 1,
+    const defaults: StageProgress[] = Array.from({ length: 20 }, (_, i) => ({
+      stageId: i + 1,
+      unlocked: i === 0,
       cleared: false,
       bestScore: 0,
       bestCoins: 0,
@@ -512,7 +566,9 @@ class PrimusService {
       verified: false,
     }));
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.PROGRESS);
+      const raw =
+        localStorage.getItem(STORAGE_KEYS.PROGRESS) ||
+        localStorage.getItem(STORAGE_KEYS.LEGACY_PROGRESS);
       if (!raw) return defaults;
       const parsed = JSON.parse(raw) as StageProgress[];
       if (!Array.isArray(parsed)) return defaults;
@@ -568,12 +624,88 @@ class PrimusService {
       timestamp: receipt.timestamp,
     });
     board.sort((a, b) => b.score - a.score || a.clearTimeMs - b.clearTimeMs);
-    const trimmed = board.slice(0, 25);
+    const trimmed = board.slice(0, 30);
     try {
       localStorage.setItem(STORAGE_KEYS.LEADERBOARD, JSON.stringify(trimmed));
     } catch {
       // ignore
     }
+  }
+
+  public loadWorldCrests(): WorldCrest[] {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CRESTS);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as WorldCrest[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private saveWorldCrest(crest: WorldCrest): void {
+    const existing = this.loadWorldCrests().filter((c) => c.worldId !== crest.worldId);
+    existing.push(crest);
+    existing.sort((a, b) => a.worldId - b.worldId);
+    try {
+      localStorage.setItem(STORAGE_KEYS.CRESTS, JSON.stringify(existing));
+    } catch {
+      // ignore
+    }
+  }
+
+  public getGrandMasterReceipt(): GrandMasterReceipt | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.GRAND_MASTER);
+      if (!raw) return null;
+      return JSON.parse(raw) as GrandMasterReceipt;
+    } catch {
+      return null;
+    }
+  }
+
+  private async issueGrandMasterReceipt(progress: StageProgress[]): Promise<GrandMasterReceipt> {
+    const totalScore = progress.reduce((acc, p) => acc + p.bestScore, 0);
+    const totalCoins = progress.reduce((acc, p) => acc + p.bestCoins, 0);
+    const totalStars = progress.reduce((acc, p) => acc + p.bestStars, 0);
+    const crests = this.loadWorldCrests();
+    const verified = progress.every((p) => p.cleared && p.verified);
+    const issuedAt = new Date().toISOString();
+    const masterAttestationHash =
+      '0x' +
+      (await sha256Hex(
+        JSON.stringify({
+          player: this.getPlayerName(),
+          totalScore,
+          totalCoins,
+          totalStars,
+          crests,
+          issuedAt,
+        })
+      ));
+
+    const gm: GrandMasterReceipt = {
+      receiptId: `psb-gm-${Date.now().toString(36)}`,
+      title: 'Grand Master of the Sacred Tree (20/20)',
+      playerName: this.getPlayerName(),
+      stagesCleared: progress.filter((p) => p.cleared).length,
+      totalStages: 20,
+      totalScore,
+      totalCoins,
+      totalStars,
+      worldCrests: crests,
+      masterAttestationHash,
+      mode: this.mode,
+      verified,
+      issuedAt,
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.GRAND_MASTER, JSON.stringify(gm));
+    } catch {
+      // ignore
+    }
+    return gm;
   }
 
   public loadLeaderboard(): LeaderboardEntry[] {
@@ -587,7 +719,24 @@ class PrimusService {
     }
   }
 
+  public isUnlockAllPreview(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.UNLOCK_ALL) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  public setUnlockAllPreview(enabled: boolean): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.UNLOCK_ALL, enabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
+
   public unlockAllForTesting(): void {
+    this.setUnlockAllPreview(true);
     const progress = this.loadProgress().map((p) => ({ ...p, unlocked: true }));
     try {
       localStorage.setItem(STORAGE_KEYS.PROGRESS, JSON.stringify(progress));

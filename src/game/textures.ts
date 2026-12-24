@@ -9,7 +9,13 @@ export interface ProceduralTextures {
   stoneBump: THREE.CanvasTexture;
   flagstone: THREE.CanvasTexture;
   flagstoneBump: THREE.CanvasTexture;
+  sandGrass: THREE.CanvasTexture;
+  sandRock: THREE.CanvasTexture;
+  twilightTop: THREE.CanvasTexture;
+  twilightCrystal: THREE.CanvasTexture;
+  marbleGold: THREE.CanvasTexture;
   waterfall: THREE.CanvasTexture;
+  windStream: THREE.CanvasTexture;
   splashRing: THREE.CanvasTexture;
   mushroomCap: THREE.CanvasTexture;
   obeliskRune: THREE.CanvasTexture;
@@ -289,7 +295,94 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const flagstone = finishTexture(fc, maxAnisotropy, { repeatX: 2, repeatY: 1 });
   const flagstoneBump = finishTexture(fbc, maxAnisotropy, { repeatX: 2, repeatY: 1, isDataMap: true });
 
-  // 5. Luminous Turquoise-White Animated Waterfall + Sparkling Splash Ring
+  // 4b. World 2: Golden Wind Spires (Sunlit Amber Turf & Warm Sandstone Canyon Strata)
+  const [sgc, sgctx] = makeCanvas(256, 256);
+  const sgGrad = sgctx.createLinearGradient(0, 0, 256, 256);
+  sgGrad.addColorStop(0, '#f7c143');
+  sgGrad.addColorStop(0.55, '#e09524');
+  sgGrad.addColorStop(1, '#c46c12');
+  sgctx.fillStyle = sgGrad;
+  sgctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 240; i++) {
+    sgctx.fillStyle = i % 2 === 0 ? 'rgba(255, 232, 135, 0.32)' : 'rgba(156, 76, 12, 0.22)';
+    sgctx.beginPath();
+    sgctx.ellipse(Math.random() * 256, Math.random() * 256, 5 + Math.random() * 11, 4, Math.random() * 3, 0, Math.PI * 2);
+    sgctx.fill();
+  }
+  const sandGrass = finishTexture(sgc, maxAnisotropy, { repeatX: 2, repeatY: 1 });
+
+  const [src2, sr2ctx] = makeCanvas(256, 256);
+  const sr2Grad = sr2ctx.createLinearGradient(0, 0, 0, 256);
+  sr2Grad.addColorStop(0, '#e39b56');
+  sr2Grad.addColorStop(0.5, '#c47233');
+  sr2Grad.addColorStop(1, '#8a461c');
+  sr2ctx.fillStyle = sr2Grad;
+  sr2ctx.fillRect(0, 0, 256, 256);
+  for (let s = 0; s < 8; s++) {
+    sr2ctx.fillStyle = s % 2 === 0 ? 'rgba(255, 210, 145, 0.22)' : 'rgba(96, 40, 12, 0.26)';
+    sr2ctx.fillRect(0, s * 32, 256, 14);
+  }
+  const sandRock = finishTexture(src2, maxAnisotropy, { repeatX: 1.5, repeatY: 1.5 });
+
+  // 4c. World 3: Twilight Crystal Isles (Luminous Indigo Moss & Amethyst Crystal Rock)
+  const [twc, twctx] = makeCanvas(256, 256);
+  const twGrad = twctx.createLinearGradient(0, 0, 256, 256);
+  twGrad.addColorStop(0, '#4be3d6');
+  twGrad.addColorStop(0.5, '#2b8fb5');
+  twGrad.addColorStop(1, '#264487');
+  twctx.fillStyle = twGrad;
+  twctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 180; i++) {
+    twctx.fillStyle = i % 3 === 0 ? 'rgba(155, 255, 245, 0.35)' : 'rgba(128, 72, 224, 0.28)';
+    twctx.beginPath();
+    twctx.arc(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 10, 0, Math.PI * 2);
+    twctx.fill();
+  }
+  const twilightTop = finishTexture(twc, maxAnisotropy, { repeatX: 2, repeatY: 1 });
+
+  const [tcc, tcctx] = makeCanvas(256, 256);
+  const tcGrad = tcctx.createLinearGradient(0, 0, 0, 256);
+  tcGrad.addColorStop(0, '#503d7d');
+  tcGrad.addColorStop(0.55, '#332459');
+  tcGrad.addColorStop(1, '#1d1438');
+  tcctx.fillStyle = tcGrad;
+  tcctx.fillRect(0, 0, 256, 256);
+  tcctx.strokeStyle = 'rgba(175, 110, 255, 0.42)';
+  tcctx.lineWidth = 3;
+  for (let i = 0; i < 32; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    tcctx.beginPath();
+    tcctx.moveTo(x, y);
+    tcctx.lineTo(x + 22, y + 18);
+    tcctx.lineTo(x + 8, y + 40);
+    tcctx.stroke();
+  }
+  const twilightCrystal = finishTexture(tcc, maxAnisotropy, { repeatX: 1.5, repeatY: 1.5 });
+
+  // 4d. World 4: Crown of the Sacred Tree Citadel (Ivory Marble & Gold Filigree)
+  const [mgc, mgctx] = makeCanvas(256, 256);
+  const mgGrad = mgctx.createLinearGradient(0, 0, 256, 256);
+  mgGrad.addColorStop(0, '#fbf8ee');
+  mgGrad.addColorStop(0.5, '#ede4ce');
+  mgGrad.addColorStop(1, '#d6c8a8');
+  mgctx.fillStyle = mgGrad;
+  mgctx.fillRect(0, 0, 256, 256);
+  mgctx.strokeStyle = 'rgba(218, 168, 52, 0.72)';
+  mgctx.lineWidth = 6;
+  mgctx.strokeRect(10, 10, 236, 236);
+  mgctx.strokeRect(24, 24, 208, 208);
+  mgctx.strokeStyle = 'rgba(84, 194, 118, 0.35)';
+  mgctx.lineWidth = 3;
+  mgctx.beginPath();
+  mgctx.moveTo(10, 128);
+  mgctx.lineTo(246, 128);
+  mgctx.moveTo(128, 10);
+  mgctx.lineTo(128, 246);
+  mgctx.stroke();
+  const marbleGold = finishTexture(mgc, maxAnisotropy, { repeatX: 2, repeatY: 1 });
+
+  // 5. Luminous Turquoise-White Animated Waterfall + Wind Gust Ribbon + Splash Ring
   const [wc, wctx] = makeCanvas(256, 512);
   const wGrad = wctx.createLinearGradient(0, 0, 256, 0);
   wGrad.addColorStop(0, 'rgba(54, 198, 255, 0.72)');
@@ -309,6 +402,19 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     if (y + h > 512) wctx.fillRect(x, y - 512, w, h);
   }
   const waterfall = finishTexture(wc, maxAnisotropy);
+
+  const [wsc, wsctx] = makeCanvas(256, 128);
+  wsctx.clearRect(0, 0, 256, 128);
+  for (let i = 0; i < 16; i++) {
+    const y = 8 + i * 7.5;
+    wsctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 248, 200, 0.85)' : 'rgba(180, 246, 255, 0.72)';
+    wsctx.lineWidth = 2.5 + (i % 3);
+    wsctx.beginPath();
+    wsctx.moveTo(0, y);
+    wsctx.bezierCurveTo(64, y - 7, 128, y + 7, 256, y);
+    wsctx.stroke();
+  }
+  const windStream = finishTexture(wsc, maxAnisotropy);
 
   const [src, srctx] = makeCanvas(128, 128);
   const srGrad = srctx.createRadialGradient(64, 64, 18, 64, 64, 60);
@@ -486,7 +592,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     stoneBump,
     flagstone,
     flagstoneBump,
+    sandGrass,
+    sandRock,
+    twilightTop,
+    twilightCrystal,
+    marbleGold,
     waterfall,
+    windStream,
     splashRing,
     mushroomCap,
     obeliskRune,
@@ -510,7 +622,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       stoneBump.dispose();
       flagstone.dispose();
       flagstoneBump.dispose();
+      sandGrass.dispose();
+      sandRock.dispose();
+      twilightTop.dispose();
+      twilightCrystal.dispose();
+      marbleGold.dispose();
       waterfall.dispose();
+      windStream.dispose();
       splashRing.dispose();
       mushroomCap.dispose();
       obeliskRune.dispose();
